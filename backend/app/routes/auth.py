@@ -15,6 +15,7 @@ from app.services.auth_service import (
     register_user,
     revoke_token,
 )
+from app.sockets import disconnect_user_sockets
 from app.utils.errors import ApiError
 from app.utils.validators import (
     require_json_body,
@@ -70,8 +71,10 @@ def login():
 @auth_bp.post("/logout")
 @jwt_required()
 def logout():
-    """Revoke the current token and clear JWT/CSRF cookies."""
-    revoke_token(get_jwt())
+    """Revoke the current token, disconnect active sockets, and clear cookies."""
+    jwt_payload = get_jwt()
+    revoke_token(jwt_payload)
+    disconnect_user_sockets(int(jwt_payload["sub"]))
     response = jsonify({"message": "Logged out successfully."})
     unset_jwt_cookies(response)
     return response, 200

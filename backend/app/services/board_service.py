@@ -111,18 +111,38 @@ def _owner_count(board_id: int) -> int:
     return BoardMember.query.filter_by(board_id=board_id, role="owner").count()
 
 
+def _reassign_board_owner_if_needed(board_id: int, departing_owner_id: int) -> None:
+    """Keep Board.owner_id pointing to an active board owner if the current owner leaves/demotes."""
+    board = db.session.get(Board, board_id)
+    if not board or board.owner_id != departing_owner_id:
+        return
+    replacement = (
+        BoardMember.query.filter(
+            BoardMember.board_id == board_id,
+            BoardMember.role == "owner",
+            BoardMember.user_id != departing_owner_id,
+        )
+        .order_by(BoardMember.created_at.asc(), BoardMember.id.asc())
+        .first()
+    )
+    if replacement:
+        board.owner_id = replacement.user_id
+
+
 def update_board_member_role(board_id: int, target_user_id: int, new_role: str) -> dict:
     """Change a member's role while protecting the last board owner."""
     member = BoardMember.query.filter_by(board_id=board_id, user_id=target_user_id).first()
     if not member:
         raise ApiError("Board member not found.", 404, "MEMBER_NOT_FOUND")
 
-    if member.role == "owner" and new_role != "owner" and _owner_count(board_id) <= 1:
-        raise ApiError(
-            "Cannot downgrade the last owner of a board.",
-            400,
-            "LAST_OWNER_PROTECTED",
-        )
+    if member.role == "owner" and new_role != "owner":
+        if _owner_count(board_id) <= 1:
+            raise ApiError(
+                "Cannot downgrade the last owner of a board.",
+                400,
+                "LAST_OWNER_PROTECTED",
+            )
+        _reassign_board_owner_if_needed(board_id, target_user_id)
 
     member.role = new_role
     db.session.commit()
@@ -135,12 +155,14 @@ def remove_board_member(board_id: int, target_user_id: int) -> None:
     if not member:
         raise ApiError("Board member not found.", 404, "MEMBER_NOT_FOUND")
 
-    if member.role == "owner" and _owner_count(board_id) <= 1:
-        raise ApiError(
-            "Cannot remove the last owner of a board.",
-            400,
-            "LAST_OWNER_PROTECTED",
-        )
+    if member.role == "owner":
+        if _owner_count(board_id) <= 1:
+            raise ApiError(
+                "Cannot remove the last owner of a board.",
+                400,
+                "LAST_OWNER_PROTECTED",
+            )
+        _reassign_board_owner_if_needed(board_id, target_user_id)
 
     # Keep task assignee invariant valid: removed members cannot stay assigned.
     Task.query.filter_by(board_id=board_id, assignee_id=target_user_id).update(

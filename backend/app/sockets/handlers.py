@@ -76,6 +76,16 @@ def evict_user_from_board(board_id: int, user_id: int) -> None:
     )
 
 
+def disconnect_user_sockets(user_id: int) -> None:
+    """Disconnect all active Socket.IO sessions for a user (used on logout)."""
+    for sid in get_sids_for_user(user_id):
+        try:
+            socketio.server.disconnect(sid, namespace="/")
+        except Exception:
+            pass
+        _unregister_sid(sid)
+
+
 def close_board_room(board_id: int) -> None:
     """Close a board's Socket.IO room after deletion."""
     try:
@@ -165,7 +175,16 @@ def handle_join_board(data):
 
 @socketio.on("leave_board")
 def handle_leave_board(data):
-    """Leave a board's Socket.IO room."""
+    """Leave a board's Socket.IO room (requires authenticated socket session)."""
+    user_id = get_user_for_sid(request.sid)
+    if not user_id:
+        socketio.emit(
+            "socket:error",
+            {"code": "UNAUTHORIZED", "message": "Authentication required."},
+            to=request.sid,
+        )
+        return {"ok": False, "error": "UNAUTHORIZED"}
+
     raw_board_id = data.get("board_id") if isinstance(data, dict) else None
     if not isinstance(raw_board_id, bool) and isinstance(raw_board_id, int) and raw_board_id > 0:
         leave_room(board_room(raw_board_id))

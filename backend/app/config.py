@@ -59,7 +59,7 @@ class BaseConfig:
         self.APP_ORIGIN = os.environ.get(
             "APP_ORIGIN",
             os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173"),
-        )
+        ).strip().rstrip("/")
         default_dist = str(Path(__file__).resolve().parents[2] / "frontend" / "dist")
         self.FRONTEND_DIST_DIR = os.environ.get("FRONTEND_DIST_DIR", default_dist)
 
