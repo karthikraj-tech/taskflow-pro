@@ -64,14 +64,6 @@ erDiagram
 
 ---
 
-## Screenshots
-
-| Kanban Board (Light & Dark) | Analytics Dashboard & Mobile View |
-|---|---|
-| _[Add Kanban screenshot here]_ | _[Add Dashboard / 360px Mobile screenshot here]_ |
-
----
-
 ## Local Setup (Windows PowerShell)
 
 ### 1. Environment Variables
