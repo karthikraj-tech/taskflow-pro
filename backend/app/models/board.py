@@ -1,7 +1,7 @@
 from sqlalchemy import CheckConstraint, UniqueConstraint
 
 from app.extensions import db
-from app.models.user import utc_now
+from app.models.user import format_utc, utc_now
 
 
 class Board(db.Model):
@@ -40,6 +40,28 @@ class Board(db.Model):
         passive_deletes=True,
     )
 
+    def to_dict(
+        self,
+        *,
+        my_role: str | None = None,
+        member_count: int | None = None,
+        task_count: int | None = None,
+    ) -> dict:
+        data = {
+            "id": self.id,
+            "name": self.name,
+            "owner_id": self.owner_id,
+            "created_at": format_utc(self.created_at),
+            "updated_at": format_utc(self.updated_at),
+        }
+        if my_role is not None:
+            data["my_role"] = my_role
+        if member_count is not None:
+            data["member_count"] = member_count
+        if task_count is not None:
+            data["task_count"] = task_count
+        return data
+
 
 class BoardMember(db.Model):
     __tablename__ = "board_members"
@@ -71,3 +93,15 @@ class BoardMember(db.Model):
     board = db.relationship("Board", back_populates="members")
     user = db.relationship("User", foreign_keys=[user_id], back_populates="memberships")
     inviter = db.relationship("User", foreign_keys=[added_by])
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "board_id": self.board_id,
+            "user_id": self.user_id,
+            "name": self.user.name if self.user else None,
+            "email": self.user.email if self.user else None,
+            "role": self.role,
+            "added_by": self.added_by,
+            "created_at": format_utc(self.created_at),
+        }

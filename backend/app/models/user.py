@@ -8,6 +8,15 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def format_utc(dt: datetime | None) -> str | None:
+    """Serialize a datetime as an ISO-8601 UTC string."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
 class User(db.Model):
     __tablename__ = "users"
 
@@ -33,3 +42,28 @@ class User(db.Model):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+    def to_dict(self) -> dict:
+        """Return safe user representation without password_hash."""
+        return {
+            "id": self.id,
+            "email": self.email,
+            "name": self.name,
+            "created_at": format_utc(self.created_at),
+            "updated_at": format_utc(self.updated_at),
+        }
+
+
+class TokenBlocklist(db.Model):
+    __tablename__ = "token_blocklist"
+
+    id = db.Column(db.Integer, primary_key=True)
+    jti = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    token_type = db.Column(db.String(16), nullable=False)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)

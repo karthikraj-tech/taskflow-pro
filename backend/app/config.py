@@ -20,11 +20,31 @@ class BaseConfig:
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+
+    # Flask-JWT-Extended: HttpOnly cookies with CSRF double-submit protection
+    JWT_TOKEN_LOCATION = ["cookies"]
+    JWT_ACCESS_COOKIE_NAME = "access_token_cookie"
+    JWT_ACCESS_CSRF_COOKIE_NAME = "csrf_access_token"
+    JWT_ACCESS_CSRF_HEADER_NAME = "X-CSRF-TOKEN"
+    JWT_COOKIE_HTTPONLY = True
+    JWT_COOKIE_SAMESITE = "Lax"
+    JWT_COOKIE_SECURE = False
+    JWT_COOKIE_CSRF_PROTECT = True
+    JWT_CSRF_IN_COOKIES = True
+    JWT_CSRF_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
 
+    # Flask-Limiter defaults
+    RATELIMIT_STORAGE_URI = "memory://"
+    RATELIMIT_HEADERS_ENABLED = True
+
     def __init__(self):
-        self.SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-insecure-secret-change-me")
-        self.JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "dev-only-insecure-jwt-change-me")
+        self.SECRET_KEY = os.environ.get(
+            "SECRET_KEY", "dev-only-insecure-secret-key-change-in-production"
+        )
+        self.JWT_SECRET_KEY = os.environ.get(
+            "JWT_SECRET_KEY", "dev-only-insecure-jwt-key-change-in-production"
+        )
         self.FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173")
 
 
@@ -58,6 +78,7 @@ class ProductionConfig(BaseConfig):
     """Production configuration for Render + Neon PostgreSQL."""
 
     DEBUG = False
+    JWT_COOKIE_SECURE = True
     SQLALCHEMY_ENGINE_OPTIONS = {
         "pool_pre_ping": True,
         "pool_recycle": 300,
