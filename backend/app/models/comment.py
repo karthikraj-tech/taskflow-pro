@@ -1,7 +1,7 @@
 from sqlalchemy import Index
 
 from app.extensions import db
-from app.models.user import utc_now
+from app.models.user import format_utc, utc_now
 
 
 class Comment(db.Model):
@@ -30,3 +30,22 @@ class Comment(db.Model):
 
     task = db.relationship("Task", back_populates="comments")
     author = db.relationship("User", foreign_keys=[author_id])
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "task_id": self.task_id,
+            "author_id": self.author_id,
+            "author": (
+                {
+                    "id": self.author.id,
+                    "name": self.author.name,
+                    "email": self.author.email,
+                }
+                if self.author
+                else None
+            ),
+            "body": self.body,
+            "created_at": format_utc(self.created_at),
+            "updated_at": format_utc(self.updated_at),
+        }

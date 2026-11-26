@@ -156,14 +156,14 @@ export default function TaskFormPanel({
       aria-labelledby="task-panel-title"
     >
       {/* Full screen on 360px mobile, right slide-over panel on sm+ */}
-      <div className="flex h-full w-full flex-col bg-white shadow-2xl sm:max-w-lg">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+      <div className="flex h-full w-full flex-col bg-white shadow-2xl dark:bg-slate-900 sm:max-w-lg">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div>
-            <h2 id="task-panel-title" className="text-lg font-semibold text-slate-900">
+            <h2 id="task-panel-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               {isEditing ? "Edit task" : "New task"}
             </h2>
             {isEditing && (
-              <p className="text-xs text-slate-500">Version {version}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Version {version}</p>
             )}
           </div>
           <button

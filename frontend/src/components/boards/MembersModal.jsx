@@ -115,13 +115,13 @@ export default function MembersModal({
         aria-modal="true"
         aria-labelledby="members-modal-title"
       >
-        <div className="flex h-full w-full flex-col bg-white p-5 shadow-xl sm:h-auto sm:max-h-[90vh] sm:max-w-lg sm:rounded-2xl sm:border sm:border-slate-200 sm:p-6">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div className="flex h-full w-full flex-col bg-white p-5 shadow-xl dark:bg-slate-900 sm:h-auto sm:max-h-[90vh] sm:max-w-lg sm:rounded-2xl sm:border sm:border-slate-200 dark:sm:border-slate-800 sm:p-6">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div>
-              <h2 id="members-modal-title" className="text-lg font-semibold text-slate-900">
+              <h2 id="members-modal-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                 Board Members ({members.length})
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isOwner
                   ? "Invite registered teammates by email and manage roles."
                   : "View who has access to this board."}

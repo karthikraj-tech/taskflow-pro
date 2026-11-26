@@ -1,7 +1,7 @@
 export default function EmptyState({ title, description, actionLabel, onAction }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-900">
+      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
         <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
           <path
             strokeLinecap="round"
@@ -10,8 +10,8 @@ export default function EmptyState({ title, description, actionLabel, onAction }
           />
         </svg>
       </div>
-      <h2 className="mt-4 text-base font-semibold text-slate-900">{title}</h2>
-      {description && <p className="mt-1 max-w-sm text-sm text-slate-600">{description}</p>}
+      <h2 className="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+      {description && <p className="mt-1 max-w-sm text-sm text-slate-600 dark:text-slate-400">{description}</p>}
       {actionLabel && onAction && (
         <button
           type="button"

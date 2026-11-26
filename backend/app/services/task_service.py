@@ -5,7 +5,8 @@ from sqlalchemy import case, func, or_
 from app.extensions import db
 from app.models.board import BoardMember
 from app.models.task import Task
-from app.models.user import utc_now
+from app.models.user import User, format_utc, utc_now
+from app.services.activity_service import record_activity
 from app.utils.errors import ApiError
 from app.utils.validators import (
     TASK_PRIORITIES,
@@ -201,7 +202,7 @@ def list_tasks(board_id: int, query_args) -> dict:
 
 
 def create_task(board_id: int, user_id: int, data: dict) -> dict:
-    """Create a new task at the end of its status column."""
+    """Create a new task at the end of its status column and record activity."""
     title = validate_task_title(data.get("title"))
     description = validate_task_description(data.get("description"))
     status = validate_task_status(data.get("status", "todo"))
@@ -225,6 +226,14 @@ def create_task(board_id: int, user_id: int, data: dict) -> dict:
         version=1,
     )
     db.session.add(task)
+    db.session.flush()
+    record_activity(
+        board_id=board_id,
+        task_id=task.id,
+        actor_id=user_id,
+        action="task_created",
+        details={"title": task.title, "status": task.status, "priority": task.priority},
+    )
     db.session.commit()
     return task.to_dict()
 
@@ -243,10 +252,25 @@ def _raise_version_conflict(board_id: int, task_id: int) -> None:
     )
 
 
-def update_task(board_id: int, task_id: int, data: dict) -> dict:
-    """Update task fields with atomic optimistic version checking."""
+def update_task(
+    board_id: int,
+    task_id: int,
+    data: dict,
+    user_id: int | None = None,
+) -> dict:
+    """Update task fields with atomic optimistic version checking and activity logging."""
     client_version = validate_positive_int(data.get("version"), "version", min_value=1)
     task = get_task_in_board_or_404(board_id, task_id)
+
+    old_snapshot = {
+        "title": task.title,
+        "description": task.description,
+        "status": task.status,
+        "priority": task.priority,
+        "due_date": format_utc(task.due_date),
+        "assignee_id": task.assignee_id,
+        "tags": list(task.tags or []),
+    }
 
     updates: dict = {}
     if "title" in data:
@@ -299,13 +323,69 @@ def update_task(board_id: int, task_id: int, data: dict) -> dict:
             .values(position=Task.position - 1)
         )
 
+    if status_changed:
+        record_activity(
+            board_id,
+            task_id,
+            user_id,
+            "status_changed",
+            {"from": old_snapshot["status"], "to": new_status},
+        )
+    if "priority" in updates and updates["priority"] != old_snapshot["priority"]:
+        record_activity(
+            board_id,
+            task_id,
+            user_id,
+            "priority_changed",
+            {"from": old_snapshot["priority"], "to": updates["priority"]},
+        )
+    if "assignee_id" in updates and updates["assignee_id"] != old_snapshot["assignee_id"]:
+        new_assignee_id = updates["assignee_id"]
+        if new_assignee_id is None:
+            record_activity(board_id, task_id, user_id, "unassigned", {})
+        else:
+            assignee_user = db.session.get(User, new_assignee_id)
+            record_activity(
+                board_id,
+                task_id,
+                user_id,
+                "assigned",
+                {
+                    "assignee_id": new_assignee_id,
+                    "assignee_name": assignee_user.name if assignee_user else None,
+                },
+            )
+    if "due_date" in updates:
+        new_due_iso = format_utc(updates["due_date"])
+        if new_due_iso != old_snapshot["due_date"]:
+            record_activity(
+                board_id,
+                task_id,
+                user_id,
+                "due_date_changed",
+                {"from": old_snapshot["due_date"], "to": new_due_iso},
+            )
+
+    edited_fields = [
+        f
+        for f in ("title", "description", "tags")
+        if f in updates and updates[f] != old_snapshot[f]
+    ]
+    if edited_fields:
+        record_activity(board_id, task_id, user_id, "edited", {"fields": edited_fields})
+
     db.session.commit()
     db.session.expire_all()
     updated = get_task_in_board_or_404(board_id, task_id)
     return updated.to_dict()
 
 
-def move_task(board_id: int, task_id: int, data: dict) -> dict:
+def move_task(
+    board_id: int,
+    task_id: int,
+    data: dict,
+    user_id: int | None = None,
+) -> dict:
     """Move a task within or across Kanban columns with atomic version checking."""
     client_version = validate_positive_int(data.get("version"), "version", min_value=1)
     new_status = validate_task_status(data.get("status"))
@@ -385,6 +465,23 @@ def move_task(board_id: int, task_id: int, data: dict) -> dict:
                 Task.position >= target_pos,
             )
             .values(position=Task.position + 1)
+        )
+
+    if old_status != new_status:
+        record_activity(
+            board_id,
+            task_id,
+            user_id,
+            "status_changed",
+            {"from": old_status, "to": new_status, "position": target_pos},
+        )
+    elif old_position != target_pos:
+        record_activity(
+            board_id,
+            task_id,
+            user_id,
+            "task_moved",
+            {"status": new_status, "from_position": old_position, "to_position": target_pos},
         )
 
     db.session.commit()

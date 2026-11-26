@@ -8,7 +8,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import safe_join
 
 from app.config import CONFIG_MAP
-from app.extensions import cors, db, jwt, limiter, migrate
+from app.extensions import cors, db, jwt, limiter, migrate, socketio
 from app.routes import register_blueprints
 from app.services.auth_service import is_token_revoked
 from app.utils.errors import register_error_handlers
@@ -172,12 +172,18 @@ def create_app(config_name: str | None = None) -> Flask:
         resources={r"/api/*": {"origins": [app.config["APP_ORIGIN"]]}},
         supports_credentials=True,
     )
+    socketio.init_app(
+        app,
+        async_mode="threading",
+        cors_allowed_origins=[app.config["APP_ORIGIN"]],
+    )
 
     _register_jwt_callbacks()
     _configure_sqlite_foreign_keys(app)
 
-    # Import models so Alembic/Flask-Migrate detects all tables.
+    # Import models so Alembic/Flask-Migrate detects all tables, and register socket handlers once.
     from app import models  # noqa: F401
+    from app.sockets import handlers as _socket_handlers  # noqa: F401
 
     register_blueprints(app)
     _register_security_headers(app)

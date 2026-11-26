@@ -3,6 +3,7 @@ import pytest
 from app import create_app
 from app.extensions import db, limiter
 from app.services.auth_service import register_user
+from app.sockets import clear_socket_registry
 
 
 @pytest.fixture()
@@ -11,8 +12,10 @@ def app():
     test_app = create_app("testing")
     with test_app.app_context():
         limiter.reset()
+        clear_socket_registry()
         db.create_all()
         yield test_app
+        clear_socket_registry()
         limiter.reset()
         db.session.remove()
         db.drop_all()

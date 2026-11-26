@@ -221,3 +221,47 @@ All endpoints live under `/api`.
 - **Headers**: `X-CSRF-TOKEN`
 - **Response (`200`)**: `{ "message": "Task deleted.", "id": 1 }`
 - **Errors**: `401`, `403 FORBIDDEN`, `404`.
+
+---
+
+## Comments, Activity Log & Analytics *(Phase 7)*
+
+### `GET /api/boards/:boardId/tasks/:taskId/comments`
+- **Allowed**: `owner`, `editor`, `viewer`
+- **Response (`200`)**: `{ "comments": [ { id, task_id, author_id, author, body, created_at, updated_at } ] }`
+- **Errors**: `401`, `404`.
+
+### `POST /api/boards/:boardId/tasks/:taskId/comments`
+- **Allowed**: `owner`, `editor`
+- **Headers**: `X-CSRF-TOKEN`
+- **Request**: `{ "body": "Looks ready for review!" }` (1–2000 chars)
+- **Response (`201`)**: `{ "comment": { ... } }` (also broadcasts `comment:created` to `board:<id>`).
+- **Errors**: `400 VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404`.
+
+### `DELETE /api/boards/:boardId/tasks/:taskId/comments/:commentId`
+- **Allowed**: `owner`, or `editor` who authored the comment
+- **Headers**: `X-CSRF-TOKEN`
+- **Response (`200`)**: `{ "message": "Comment deleted.", "id": 1 }` (also broadcasts `comment:deleted`).
+- **Errors**: `401`, `403 FORBIDDEN`, `404 COMMENT_NOT_FOUND`.
+
+### `GET /api/boards/:boardId/tasks/:taskId/activity`
+- **Allowed**: `owner`, `editor`, `viewer`
+- **Query Parameters**: `page` (default `1`), `per_page` (default `30`, max `100`)
+- **Response (`200`)**: `{ "items": [ { id, board_id, task_id, actor_id, actor, action, details, created_at } ], "pagination": { ... } }`
+- **Errors**: `400`, `401`, `404`.
+
+### `GET /api/boards/:boardId/analytics`
+- **Allowed**: `owner`, `editor`, `viewer`
+- **Response (`200`)**:
+  ```json
+  {
+    "total_tasks": 10,
+    "completed_tasks": 4,
+    "completion_percentage": 40.0,
+    "overdue_count": 2,
+    "by_status": { "todo": 3, "in_progress": 2, "review": 1, "done": 4 },
+    "by_priority": { "low": 2, "medium": 4, "high": 3, "urgent": 1 },
+    "my_assigned_count": 3,
+    "my_assigned_tasks": [ ... ]
+  }
+  ```

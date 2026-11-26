@@ -176,3 +176,17 @@ def validate_positive_int(raw_value, field_name: str, *, min_value: int = 1) -> 
             "VALIDATION_ERROR",
         )
     return raw_value
+
+
+def validate_comment_body(raw_body) -> str:
+    """Validate and trim a task comment body."""
+    if not isinstance(raw_body, str):
+        raise ApiError("Comment body is required.", 400, "VALIDATION_ERROR")
+    body = raw_body.strip()
+    if not body or len(body) > 2000:
+        raise ApiError(
+            "Comment must be between 1 and 2000 characters.",
+            400,
+            "VALIDATION_ERROR",
+        )
+    return body

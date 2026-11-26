@@ -17,6 +17,15 @@ export async function updateTask(boardId, taskId, payload) {
   return res.data.task;
 }
 
+export async function moveTask(boardId, taskId, { status, position, version }) {
+  const res = await apiClient.patch(`/boards/${boardId}/tasks/${taskId}/move`, {
+    status,
+    position,
+    version,
+  });
+  return res.data; // { task, affected_positions }
+}
+
 export async function deleteTask(boardId, taskId) {
   const res = await apiClient.delete(`/boards/${boardId}/tasks/${taskId}`);
   return res.data;
