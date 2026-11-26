@@ -32,6 +32,7 @@ class BaseConfig:
     JWT_COOKIE_CSRF_PROTECT = True
     JWT_CSRF_IN_COOKIES = True
     JWT_CSRF_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
+    JWT_SESSION_COOKIE = False
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
 
     # Flask-Limiter defaults

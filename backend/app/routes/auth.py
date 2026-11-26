@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify
+from flask import Blueprint, current_app, jsonify
 from flask_jwt_extended import (
     create_access_token,
     get_jwt,
@@ -26,6 +26,12 @@ from app.utils.validators import (
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 
+def _set_auth_cookies(response, access_token: str) -> None:
+    """Attach 24h HttpOnly JWT and CSRF cookies matching JWT_ACCESS_TOKEN_EXPIRES."""
+    max_age = int(current_app.config["JWT_ACCESS_TOKEN_EXPIRES"].total_seconds())
+    set_access_cookies(response, access_token, max_age=max_age)
+
+
 @auth_bp.post("/register")
 @limiter.limit("5 per minute")
 def register():
@@ -39,7 +45,7 @@ def register():
     access_token = create_access_token(identity=str(user.id))
 
     response = jsonify({"user": user.to_dict()})
-    set_access_cookies(response, access_token)
+    _set_auth_cookies(response, access_token)
     return response, 201
 
 
@@ -57,7 +63,7 @@ def login():
     access_token = create_access_token(identity=str(user.id))
 
     response = jsonify({"user": user.to_dict()})
-    set_access_cookies(response, access_token)
+    _set_auth_cookies(response, access_token)
     return response, 200
 
 

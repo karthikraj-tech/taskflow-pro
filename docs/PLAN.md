@@ -16,7 +16,7 @@ Before looking at the tables, here are a few full-stack terms used in this plan:
   - Because the browser attaches cookies automatically, another malicious website could trick your browser into sending a request (**CSRF**). To stop that, Flask-JWT-Extended sets a *second* readable cookie (`csrf_access_token`) and requires our React app (via Axios) to copy it into an `X-CSRF-TOKEN` request header on `POST`/`PATCH`/`DELETE`. Another website cannot read our cookies, so it cannot fake that header!
 - **Vite Dev Proxy (Same-Origin Trick)**: During development, React runs on `http://localhost:5173` and Flask runs on `http://localhost:5000`. By setting a proxy in `vite.config.js` (forwarding `/api` and `/socket.io` to port `5000`), the browser thinks both are on the same website—just like in production on Render! That keeps cookies simple (`SameSite=Lax`).
 - **Optimistic Locking (`version` column)**: If two teammates open the same task at the same time and both try to save changes, the first save increments `version` from `1` to `2`. When the second teammate sends `version: 1`, the server detects the mismatch and returns `409 Conflict` instead of silently overwriting the first person's edit.
-- **Socket.IO Rooms (`async_mode="threading"`)**: A room is a channel on the server (for example, `board:12`). Only authenticated users who are members of Board 12 are allowed into room `board:12`. Using `threading` mode + `simple-websocket` with Gunicorn (`--workers 1 --threads 8`) handles both HTTP and WebSockets in one Render container without `eventlet` or `gevent`.
+- **Socket.IO Rooms (`async_mode="threading"`)**: A room is a channel on the server (for example, `board:12`). Only authenticated users who are members of Board 12 are allowed into room `board:12`. Using `threading` mode + `simple-websocket` with one Gunicorn worker (`--workers 1 --threads 8`) handles both HTTP and WebSockets in one Render container without `eventlet`, `gevent`, or Redis.
 
 ---
 
@@ -269,18 +269,17 @@ All endpoints live under `/api`. Errors follow one consistent shape with **no st
 ```json
 { "error": { "code": "VALIDATION_ERROR", "message": "Human-readable explanation" } }
 ```
-Mutating cookie-authenticated endpoints (`POST`, `PATCH`, `DELETE`) require the `X-CSRF-TOKEN` header matching the `csrf_access_token` (or `csrf_refresh_token`) cookie.
+Mutating cookie-authenticated endpoints (`POST`, `PATCH`, `DELETE`) require the `X-CSRF-TOKEN` header matching the `csrf_access_token` cookie.
 
 ### Health & Auth *(Phases 1–2)*
 
 | Method | URL | Request (Body / Query) | Response (Success) | Allowed Roles | Error Codes |
 |---|---|---|---|---|---|
 | `GET` | `/api/health` | — | `200` `{"status":"ok"}` | Public | — |
-| `POST` | `/api/auth/register` | `{ email, name, password }` | `201` `{ user }` + sets HttpOnly JWT & CSRF cookies | Public (rate limited: 5/min) | `400` validation, `409` email exists, `429` rate limit |
-| `POST` | `/api/auth/login` | `{ email, password }` | `200` `{ user }` + sets HttpOnly JWT & CSRF cookies | Public (rate limited: 5/min) | `400` validation, `401` invalid credentials, `429` rate limit |
-| `POST` | `/api/auth/refresh` | Refresh cookie + `X-CSRF-TOKEN` | `200` `{ user }` + refreshes access cookie | Authenticated (refresh cookie) | `401` missing/revoked/expired refresh token |
-| `POST` | `/api/auth/logout` | Access cookie + `X-CSRF-TOKEN` | `200` `{ message: "Logged out" }` + clears cookies & blocklists `jti` | Authenticated | `401` unauthenticated |
-| `GET` | `/api/auth/me` | Access cookie | `200` `{ user: { id, email, name, created_at } }` | Authenticated | `401` unauthenticated |
+| `POST` | `/api/auth/register` | `{ email, name, password }` | `201` `{ user }` + sets 24h HttpOnly JWT & CSRF cookies | Public (rate limited: 5/min) | `400` validation, `409` email exists, `429` rate limit |
+| `POST` | `/api/auth/login` | `{ email, password }` | `200` `{ user }` + sets 24h HttpOnly JWT & CSRF cookies | Public (rate limited: 5/min) | `400` validation, `401` invalid credentials, `429` rate limit |
+| `POST` | `/api/auth/logout` | Access cookie + `X-CSRF-TOKEN` | `200` `{ message: "Logged out successfully." }` + clears cookies & blocklists `jti` | Authenticated | `401` unauthenticated |
+| `GET` | `/api/auth/me` | Access cookie | `200` `{ user: { id, email, name, created_at, updated_at } }` | Authenticated | `401` unauthenticated |
 
 ### Boards & Members *(Phase 3)*
 
@@ -288,13 +287,13 @@ Mutating cookie-authenticated endpoints (`POST`, `PATCH`, `DELETE`) require the 
 |---|---|---|---|---|---|
 | `GET` | `/api/boards` | — | `200` `{ boards: [{ id, name, owner_id, my_role, member_count, task_count, updated_at }] }` | Authenticated (own memberships only) | `401` |
 | `POST` | `/api/boards` | `{ name }` | `201` `{ board }` (creator added as `owner`) | Authenticated | `400` validation, `401` |
-| `GET` | `/api/boards/:boardId` | — | `200` `{ board, my_role, members }` | `owner`, `editor`, `viewer` | `401`, `403`, `404` |
+| `GET` | `/api/boards/:boardId` | — | `200` `{ board, my_role, members }` | `owner`, `editor`, `viewer` | `401`, `404` (non-member) |
 | `PATCH` | `/api/boards/:boardId` | `{ name }` | `200` `{ board }` | `owner` | `400`, `401`, `403`, `404` |
-| `DELETE` | `/api/boards/:boardId` | — | `200` `{ message: "Board deleted" }` | `owner` | `401`, `403`, `404` |
-| `GET` | `/api/boards/:boardId/members` | — | `200` `{ members: [{ user_id, name, email, role, created_at }] }` | `owner`, `editor`, `viewer` | `401`, `403`, `404` |
-| `POST` | `/api/boards/:boardId/members` | `{ email, role }` (`editor` \| `viewer`) | `201` `{ member }` | `owner` | `400` invalid role/self, `401`, `403`, `404` user/board not found, `409` already member |
-| `PATCH` | `/api/boards/:boardId/members/:userId` | `{ role }` (`editor` \| `viewer`) | `200` `{ member }` | `owner` | `400` cannot demote owner, `401`, `403`, `404` |
-| `DELETE` | `/api/boards/:boardId/members/:userId` | — | `200` `{ message: "Member removed" }` | `owner` (cannot remove owner) | `400`, `401`, `403`, `404` |
+| `DELETE` | `/api/boards/:boardId` | — | `200` `{ message: "Board deleted." }` | `owner` | `401`, `403`, `404` |
+| `GET` | `/api/boards/:boardId/members` | — | `200` `{ members: [{ user_id, name, email, role, created_at }] }` | `owner`, `editor`, `viewer` | `401`, `404` |
+| `POST` | `/api/boards/:boardId/members` | `{ email, role }` (`owner` \| `editor` \| `viewer`) | `201` `{ member }` | `owner` | `400` invalid role, `401`, `403`, `404` user/board not found, `409` already member |
+| `PATCH` | `/api/boards/:boardId/members/:userId` | `{ role }` (`owner` \| `editor` \| `viewer`) | `200` `{ member }` | `owner` | `400` cannot downgrade last owner, `401`, `403`, `404` |
+| `DELETE` | `/api/boards/:boardId/members/:userId` | — | `200` `{ message: "Member removed." }` | `owner` (only owner removes members; last owner protected) | `400`, `401`, `403`, `404` |
 
 ### Tasks *(Phase 3, extended in Phase 6 & Phase 7)*
 
@@ -383,10 +382,20 @@ Mutating cookie-authenticated endpoints (`POST`, `PATCH`, `DELETE`) require the 
 ## 7. 8-Phase Build Order
 
 1. **Phase 1 — Foundation**: Repo files (`.gitignore`, `.gitattributes`, `.env.example`), Flask app factory (`create_app()`), config (`DATABASE_URL` normalization + `pool_pre_ping`), extensions, Blueprints, `GET /api/health` returning `{"status":"ok"}`, all 6 core SQLAlchemy models + first Alembic migration, `run.py` + `wsgi.py`, React + Vite + Tailwind + Axios with `/api` & `/socket.io` (`ws: true`) proxy, `pytest` + Vite build verification.
-2. **Phase 2 — Auth**: `TokenBlocklist` migration, password hashing, `/api/auth/register`, `/login`, `/refresh`, `/logout`, `/me`, HttpOnly JWT cookies + CSRF protection, `Flask-Limiter`, `AuthContext`, `LoginPage`, `RegisterPage`, `ProtectedRoute`.
-3. **Phase 3 — Boards & Tasks API**: `permission_service.py` (`owner`/`editor`/`viewer`), Boards CRUD, member invites by email + role updates/removals, Tasks CRUD with `version` optimistic locking and board-member `assignee_id` checks.
-4. **Phase 4 — Responsive React UI**: `ToastContext`, loading/empty/error states, `BoardsPage`, `BoardWorkspacePage` 4-column responsive Kanban (`360px`–desktop), accessible `<select>` status dropdown, `TaskFormModal`, `MembersModal`.
-5. **Phase 5 — First Production Deployment**: Flask SPA serving `frontend/dist`, multi-stage `Dockerfile`, `.dockerignore`, LF `render-start.sh`, single Render instance (`--workers 1 --threads 8`, no Redis) + Neon PostgreSQL deployment. **Phases 1–5 work completely without Phases 6–8.**
-6. **Phase 6 — Drag-and-Drop & Real-Time**: `@dnd-kit` drag-and-drop + `PATCH .../move` endpoint, `Flask-SocketIO` (`async_mode="threading"`) + `simple-websocket`, `board:<id>` rooms, live sync across tabs, socket tests.
+2. **Phase 2 — Auth**: `TokenBlocklist` migration, Werkzeug password hashing (min 8 chars, letters + numbers), `/api/auth/register`, `/login`, `/logout`, `/me`, single 24-hour HttpOnly JWT access cookie (`max_age=86400` matching `JWT_ACCESS_TOKEN_EXPIRES`) with no refresh token, CSRF protection, `Flask-Limiter`, `AuthContext`, `LoginPage`, `RegisterPage`, `ProtectedRoute`.
+3. **Phase 3 — Boards & Tasks API**: `permission_service.py` (`owner`/`editor`/`viewer`; non-members receive `404`, viewers writing receive `403`), Boards CRUD, member invites by email + role updates/removals (owner-only removal, last owner protected), Tasks CRUD, move/reorder, filtering/sorting/pagination, `version` optimistic locking (`409` with latest task) and board-member `assignee_id` checks.
+4. **Phase 4 — Responsive React UI**: `ToastContext`, loading skeletons/empty/error states, `BoardsPage`, `BoardWorkspacePage` 4-column responsive Kanban (`360px` horizontal swipe to desktop grid), accessible `<select>` status dropdown, full-screen mobile `TaskFormPanel` (`409` recovery), `MembersModal`, `NotFoundPage`.
+5. **Phase 5 — First Production Deployment**: Flask SPA serving `frontend/dist`, multi-stage `Dockerfile`, `.dockerignore`, LF `render-start.sh`, single Render instance (1 Gunicorn worker, threaded, no Redis) + Neon PostgreSQL deployment. **Phases 1–5 work completely without Phases 6–8.**
+6. **Phase 6 — Drag-and-Drop & Real-Time**: `@dnd-kit` drag-and-drop (across and within columns) + `PATCH .../move` endpoint, `Flask-SocketIO` (`async_mode="threading"`) + `simple-websocket`, `board:<id>` rooms, live sync across tabs (REST for writes, Socket.IO for rooms and broadcasts), socket tests.
 7. **Phase 7 — Optional Extras**: Comments CRUD, per-task activity log, list view with search/filters/sort/pagination, analytics endpoint + Recharts dashboard, dark mode toggle.
-8. **Phase 8 — Testing, Security & CI**: Backend security & regression `pytest` suite, security headers audit, GitHub Actions CI running `pytest` and the frontend Vite build check.
+8. **Phase 8 — Testing, Security & CI**: Backend security & regression `pytest` suite, security headers audit, GitHub Actions CI running `pytest` and the frontend Vite build check (skipping Vitest and React Testing Library).
+
+---
+
+## 8. Confirmed Decisions
+
+- **JWT Session**: Single 24-hour `HttpOnly` access cookie (`JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)` and `max_age=86400` on `set_access_cookies`), no refresh token.
+- **Real-Time Architecture**: REST API for all writes; Socket.IO strictly for joining/leaving `board:<id>` rooms and server broadcasts.
+- **Database IDs & Ordering**: Auto-incrementing integer primary keys; same-column and cross-column task reordering via `position`.
+- **Member Removal & Passwords**: Only board `owner`s remove members (last owner protected); passwords require at least 8 characters with letters and numbers.
+- **Deployment & Testing**: One Render instance with one threaded Gunicorn worker (no Redis); Phase 8 uses `pytest` + Vite build check (skipping Vitest).

@@ -25,8 +25,10 @@ def test_register_success_sets_cookies_and_normalizes_email(client):
     csrf_cookie = client.get_cookie("csrf_access_token")
     assert access_cookie is not None
     assert access_cookie.http_only is True
+    assert access_cookie.max_age == 86400
     assert csrf_cookie is not None
     assert csrf_cookie.http_only is False
+    assert csrf_cookie.max_age == 86400
 
 
 def test_register_duplicate_email_returns_409(client):
@@ -66,6 +68,8 @@ def test_login_success_and_me_endpoint(client):
     )
     assert login_res.status_code == 200
     assert login_res.get_json()["user"]["email"] == "bob@example.com"
+    assert client.get_cookie("access_token_cookie").max_age == 86400
+    assert client.get_cookie("csrf_access_token").max_age == 86400
 
     me_res = client.get("/api/auth/me")
     assert me_res.status_code == 200
