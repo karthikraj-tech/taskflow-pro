@@ -1,0 +1,25 @@
+# Never bake local secrets or virtual environments into the Docker image
+.env
+.env.*
+!.env.example
+
+.git
+.gitignore
+.gitattributes
+docs
+
+backend/.venv
+backend/venv
+backend/env
+backend/instance
+backend/*.db
+backend/*.sqlite
+backend/*.sqlite3
+backend/.pytest_cache
+backend/tests
+**/__pycache__
+**/*.py[cod]
+
+frontend/node_modules
+frontend/dist
+frontend/.vite

@@ -1,5 +1,6 @@
 import os
 from datetime import timedelta
+from pathlib import Path
 from dotenv import load_dotenv
 
 # Load .env before configuration classes read environment variables.
@@ -15,13 +16,22 @@ def normalize_database_url(url: str) -> str:
     return url
 
 
+def _is_missing_or_placeholder(value: str | None) -> bool:
+    if not value or not value.strip():
+        return True
+    lowered = value.strip().lower()
+    return lowered.startswith("dev-only") or lowered.startswith("replace-")
+
+
 class BaseConfig:
     """Shared defaults across all environments."""
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    MAX_CONTENT_LENGTH = 1 * 1024 * 1024  # 1 MB request size limit
+    ENABLE_PROXY_FIX = False
 
-    # Flask-JWT-Extended: HttpOnly cookies with CSRF double-submit protection
+    # Flask-JWT-Extended: 24h HttpOnly cookie with CSRF double-submit protection
     JWT_TOKEN_LOCATION = ["cookies"]
     JWT_ACCESS_COOKIE_NAME = "access_token_cookie"
     JWT_ACCESS_CSRF_COOKIE_NAME = "csrf_access_token"
@@ -46,7 +56,12 @@ class BaseConfig:
         self.JWT_SECRET_KEY = os.environ.get(
             "JWT_SECRET_KEY", "dev-only-insecure-jwt-key-change-in-production"
         )
-        self.FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173")
+        self.APP_ORIGIN = os.environ.get(
+            "APP_ORIGIN",
+            os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173"),
+        )
+        default_dist = str(Path(__file__).resolve().parents[2] / "frontend" / "dist")
+        self.FRONTEND_DIST_DIR = os.environ.get("FRONTEND_DIST_DIR", default_dist)
 
 
 class DevelopmentConfig(BaseConfig):
@@ -80,6 +95,7 @@ class ProductionConfig(BaseConfig):
 
     DEBUG = False
     JWT_COOKIE_SECURE = True
+    ENABLE_PROXY_FIX = True
     SQLALCHEMY_ENGINE_OPTIONS = {
         "pool_pre_ping": True,
         "pool_recycle": 300,
@@ -90,17 +106,27 @@ class ProductionConfig(BaseConfig):
         secret_key = os.environ.get("SECRET_KEY")
         jwt_secret = os.environ.get("JWT_SECRET_KEY")
         database_url = os.environ.get("DATABASE_URL")
+        app_origin = os.environ.get("APP_ORIGIN")
 
-        if not secret_key or secret_key.startswith("dev-only") or secret_key.startswith("replace-"):
-            raise RuntimeError("SECRET_KEY must be set to a strong secret in production.")
-        if not jwt_secret or jwt_secret.startswith("dev-only") or jwt_secret.startswith("replace-"):
-            raise RuntimeError("JWT_SECRET_KEY must be set to a strong secret in production.")
-        if not database_url:
-            raise RuntimeError("DATABASE_URL must be set in production.")
+        missing = []
+        if _is_missing_or_placeholder(secret_key):
+            missing.append("SECRET_KEY")
+        if _is_missing_or_placeholder(jwt_secret):
+            missing.append("JWT_SECRET_KEY")
+        if _is_missing_or_placeholder(database_url):
+            missing.append("DATABASE_URL")
+        if _is_missing_or_placeholder(app_origin):
+            missing.append("APP_ORIGIN")
 
-        self.SECRET_KEY = secret_key
-        self.JWT_SECRET_KEY = jwt_secret
-        self.SQLALCHEMY_DATABASE_URI = normalize_database_url(database_url)
+        if missing:
+            raise RuntimeError(
+                f"Missing required production environment variable(s): {', '.join(missing)}"
+            )
+
+        self.SECRET_KEY = secret_key.strip()
+        self.JWT_SECRET_KEY = jwt_secret.strip()
+        self.SQLALCHEMY_DATABASE_URI = normalize_database_url(database_url.strip())
+        self.APP_ORIGIN = app_origin.strip().rstrip("/")
 
 
 CONFIG_MAP = {

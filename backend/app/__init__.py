@@ -1,8 +1,11 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
-from flask import Flask, jsonify
+from flask import Flask, abort, jsonify, request, send_from_directory
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.utils import safe_join
 
 from app.config import CONFIG_MAP
 from app.extensions import cors, db, jwt, limiter, migrate
@@ -89,6 +92,63 @@ def _register_jwt_callbacks() -> None:
         )
 
 
+def _register_security_headers(app: Flask) -> None:
+    """Attach standard HTTP security headers to every response."""
+    csp = (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "font-src 'self' data:; "
+        "connect-src 'self' ws: wss:; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
+
+    @app.after_request
+    def apply_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+        )
+        response.headers.setdefault("Content-Security-Policy", csp)
+        if request.is_secure or not app.debug and not app.testing:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        if request.path.startswith("/api/auth/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+def _register_spa_routes(app: Flask) -> None:
+    """Serve built React frontend files with SPA fallback while keeping /api 404s as JSON."""
+
+    @app.get("/", defaults={"path": ""})
+    @app.get("/<path:path>")
+    def serve_frontend(path: str):
+        if path == "api" or path.startswith("api/") or path.startswith("socket.io"):
+            abort(404)
+
+        dist_dir = Path(app.config["FRONTEND_DIST_DIR"]).resolve()
+        if not dist_dir.is_dir():
+            abort(404)
+
+        if path:
+            safe_path = safe_join(str(dist_dir), path)
+            if safe_path and os.path.isfile(safe_path):
+                return send_from_directory(dist_dir, path)
+
+        index_file = dist_dir / "index.html"
+        if index_file.is_file():
+            return send_from_directory(dist_dir, "index.html")
+
+        abort(404)
+
+
 def create_app(config_name: str | None = None) -> Flask:
     """Application factory creating a configured Flask instance."""
     load_dotenv()
@@ -97,8 +157,11 @@ def create_app(config_name: str | None = None) -> Flask:
     config_cls = CONFIG_MAP.get(env_name, CONFIG_MAP["development"])
     config_obj = config_cls()
 
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)
     app.config.from_object(config_obj)
+
+    if app.config.get("ENABLE_PROXY_FIX"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     db.init_app(app)
     migrate.init_app(app, db)
@@ -106,7 +169,7 @@ def create_app(config_name: str | None = None) -> Flask:
     limiter.init_app(app)
     cors.init_app(
         app,
-        resources={r"/api/*": {"origins": [app.config["FRONTEND_ORIGIN"]]}},
+        resources={r"/api/*": {"origins": [app.config["APP_ORIGIN"]]}},
         supports_credentials=True,
     )
 
@@ -117,6 +180,8 @@ def create_app(config_name: str | None = None) -> Flask:
     from app import models  # noqa: F401
 
     register_blueprints(app)
+    _register_security_headers(app)
+    _register_spa_routes(app)
     register_error_handlers(app)
 
     return app
