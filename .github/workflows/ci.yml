@@ -29,7 +29,9 @@ jobs:
 
       - name: Run pytest
         working-directory: backend
-        run: pytest -v
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -v
 
   frontend-build:
     name: Frontend Vite build
